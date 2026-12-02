@@ -20,6 +20,167 @@ below, with the measurement.
 
 ---
 
+## Example output
+
+A row from `sample_output.json`:
+
+```json
+{
+  "source": "tiktok.com",
+  "scraped_at": "2026-09-22T14:51:09Z",
+  "url": "https://www.tiktok.com/@nasa",
+  "sku": "7664638705177150477",
+  "title": "NASA",
+  "username": "nasa",
+  "user_id": "7664638705177150477",
+  "sec_uid": "MS4wLjABAAAAU9BRVzC8oCaegVnia8IbqWhPb_-dbU7s00Y3wS1_Nx8g5RUaYvyXrpejgjdxTwd6",
+  "follower_count": 1785780,
+  "following_count": 23,
+  "likes_count": 9419647,
+  "video_count": 46,
+  "friend_count": 17,
+  "digg_count": 0,
+  "likes_per_video": 204774.93,
+  "stats_source": "statsV2",
+  "verified": true,
+  "private_account": false,
+  "is_organization": true,
+  "is_seller": false,
+  "commerce_user": false,
+  "secret": false,
+  "bio": "Making the seemingly impossible, possible.✨",
+  "bio_link": null,
+  "avatar_url": "https://p16-common-sign.tiktokcdn-eu.com/tos-maliva-avt-0068/e5143212a59c09a008bf50f487d54d1f~tplv-tiktokx-cropcenter:1080:1080.jpeg?dr=10399&refresh_token=7552459a&x-expires=1790258400&x-signature=xba%2B5rCq%2FdMVnKZ3eJZTFQaZZJY%3D&t=4d5b0474&ps=13740610&shp=a5d48078&shcp=81f88b70&idc=no1a",
+  "avatar_id": "e5143212a59c09a008bf50f487d54d1f",
+  "avatar_expires_at": "2026-09-24T14:00:00+00:00",
+  "language": "en",
+  "created_at": "2026-07-20T15:55:49+00:00",
+  "nickname_modified_at": "2026-07-20T15:58:00+00:00",
+  "comment_setting": 0,
+  "duet_setting": 0,
+  "stitch_setting": 0,
+  "download_setting": 0,
+  "following_visibility": 1,
+  "open_favorite": false,
+  "show_playlist_tab": true,
+  "status": "ok",
+  "status_code": 0,
+  "page": 1,
+  "position": 1
+}
+```
+
+Full sample: [sample_output.json](sample_output.json) · 3 accounts (@nasa, @khaby.lame, @zachking), 41 columns, collected 2026-09-22 (default transport, no credentials).
+
+## Requirements and access
+
+| | |
+|---|---|
+| Runtime | Python 3.9 or newer (the offline suite runs on 3.9 and 3.12 in CI). The default transport is plain HTTPS with no browser download; Playwright (primary), Selenium or pyppeteer is the browser fallback — one engine per virtualenv |
+| Coverage | Public tiktok.com profile pages (`/@handle`): exact follower, following, like and video counts, the bio and its link, verification and TikTok Shop seller flags, the account creation date and the settings a creator publishes. Videos and shop products are other repos. See [Coverage and limitations](#coverage-and-limitations) |
+| Required for the documented scenario | **Nothing.** No key, no proxy, no account, no `.env`, no browser download |
+| From a server (datacentre address) | Served: a bare Hetzner address got HTTP 200 and the full account object to curl, headless and headful Chromium (2026-09-22), and completed the Quick start on 2026-12-02 |
+| Through a residential proxy | Worse than no proxy: a plain HTTP client was served on 2 of 9 pool exits, the rest got TikTok's WAF "Please wait..." interstitial (HTTP 200); a browser through the same exits was served 3 of 3, which is why `--transport auto` falls back to one |
+| Optional: 2Captcha Scraper API | `scraper_api_client.py` with `TWOCAPTCHA_KEY`: volume from many addresses, a specific exit country, no browser of your own — not access |
+| Optional: 2Captcha Scraping Browser API | `--cdp-endpoint` (`TIKTOK_CDP_ENDPOINT`), Playwright and pyppeteer only: Selenium cannot authenticate a remote CDP endpoint |
+| Captcha solving | Not needed on this route: the WAF interstitial is a JavaScript challenge with no widget, and a browser clears it |
+| Measured | 2026-12-02 at commit `57af702`, a Hetzner datacentre address, no credentials; first on 2026-09-22. See [Verification](#verification) |
+
+## Quick start
+
+```bash
+git clone https://github.com/2scraper/tiktok-profile-scraper
+cd tiktok-profile-scraper
+python3 -m venv venv
+./venv/bin/pip install -r requirements.txt -r requirements-playwright.txt
+./venv/bin/python playwright_scraper.py --url nasa
+```
+
+**One clone, one virtualenv.** The four tiktok-* repos share top-level
+module names (`product_parser`, `output_writer`, `playwright_scraper`, …),
+so `pip install .` of two of them into one environment makes the second
+silently replace the first. The commands above never do that — keep it
+that way, and give each repo its own venv.
+
+That is the whole setup. No key, no `.env`, no browser download — the
+default transport needs none of them. Install a browser only if you want
+`--transport browser`:
+
+```bash
+./venv/bin/python -m playwright install chromium
+```
+
+More accounts, in one run, in parallel:
+
+```bash
+./venv/bin/python playwright_scraper.py \
+    --url nasa,khaby.lame,zachking,tiktok --concurrency 4 --format both
+```
+
+`--url` takes a handle, an `@handle`, or a full profile URL, and a
+comma-separated list of any mixture of them.
+
+It writes two files to the current directory (`--out` names the output,
+`--format csv` or `both` adds CSV):
+
+* `tiktok_profiles.json` — one row per account;
+* `tiktok_profiles.meta.json` — `status`, `stop_reason`, which accounts
+  failed, `handles_unavailable` and `stats_sources`.
+
+If the run does not end with exit 0:
+
+* **exit 3, blocked** — TikTok answered with a challenge, such as its WAF
+  "Please wait..." interstitial. `--transport auto` already fell back to a
+  browser; it was seen mostly through residential proxy pools, so try
+  without a proxy.
+* **exit 4, zero accounts** — TikTok returned no account for any handle
+  asked. A handle that does not exist and an account that was banned get
+  the same answer ("user banned"); both are listed in `handles_unavailable`.
+* **exit 5 or 6, not obtained or partial** — 5: the content was never
+  obtained (a navigation timeout, a dead proxy, a remote API error); 6: some
+  accounts were fetched and some failed, and the sidecar names them. See
+  [Exit codes](#exit-codes).
+
+Setup, `.env` and exit codes for the whole family:
+[How to run the 2scraper scrapers](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers).
+
+## Coverage and limitations
+
+- **Accounts only.** The profile's video grid (`/api/post/item_list/`)
+  answers HTTP 200 with an empty body to every client tried; videos are in
+  [tiktok-video-scraper](https://github.com/2scraper/tiktok-video-scraper),
+  shop products in [tiktok-shop-scraper](https://github.com/2scraper/tiktok-shop-scraper).
+  See [Where this repo stops](#where-this-repo-stops-and-why-there-are-three).
+- **Counts are exact but move**: rows carry `statsV2`, not the rounded
+  `stats`, and two fetches an hour apart differ. See
+  [The trap that shapes every number in the output](#the-trap-that-shapes-every-number-in-the-output).
+- **A nonexistent handle and a banned account cannot be told apart**:
+  TikTok gives both the same answer.
+- **The avatar URL is signed and expires** after about two days;
+  `avatar_id` is the stable value.
+- **`--locale` translates nothing** a creator wrote.
+
+See [Three traps that look like bugs](#three-traps-that-look-like-bugs).
+
+## Examples
+
+- [TikTok Profile scraper on 2scraper.com](https://2scraper.com/scrapers/tiktok-profile-scraper/) — what it collects, requirements and related scrapers on one page.
+- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+<!-- guide link when published -->
+
+The same account through each engine and the Scraper API is under
+[Engines, and what each one costs you](#engines-and-what-each-one-costs-you).
+
+## Verification
+
+| Date, commit | Check | Conditions | Result |
+|---|---|---|---|
+| 2026-12-02, `57af702` | Quick start install | a fresh virtualenv, Python 3.13, `requirements.txt` + `requirements-playwright.txt` (Playwright 1.65.3), no browser download | installs; every flag in the Quick start commands is in `--help` |
+| 2026-12-02, `57af702` | Quick start, as written above | the default transport, no key, proxy, account or `.env`, one Hetzner datacentre address | **1 row** (@nasa), counts from `statsV2`, `status: complete`, exit 0; the same 41 columns in the same order as `sample_output.json` |
+| 2026-12-02, `57af702` | Offline suite | `smoke_test.py`, `.github/ci_checks.py` and `pytest`, core requirements only | passed |
+| 2026-09-22 | Access, transports and engines, live | a bare Hetzner datacentre address; a residential pool | curl, headless and headful Chromium all served; the three engines gave identical rows apart from live counters and the avatar signature; HTTP transport 1.54 s against 3.38 s for the browser; a residential pool served a plain HTTP client 2 of 9 times |
+| 2026-10-14 to 2026-11-30 | [Canary](https://github.com/2scraper/tiktok-profile-scraper/actions/workflows/canary.yml), weekly | the free job: a bare GitHub runner, no secrets, four handles (one that does not exist). The paid job: one profile through the Scraper API with the `TWOCAPTCHA_KEY` secret | the free job green on every run, the last with 3 accounts from `statsV2` and the missing handle reported unavailable. The paid job red since 2026-10-26: the Scraper API answers HTTP 401 to the stored key — a credential, not the site |
+
 ## You do not need a key, a proxy, or an account
 
 A TikTok profile page is server-rendered and served to anyone. Measured
@@ -83,42 +244,6 @@ The run recognises the interstitial as its own state (`waf_challenge`),
 counts it as blocked, and starts a browser — which is the measured
 remedy. If you are running without a proxy from a clean address, you will
 probably never see it.
-
----
-
-## Quick start
-
-```bash
-git clone https://github.com/2scraper/tiktok-profile-scraper
-cd tiktok-profile-scraper
-python3 -m venv venv
-./venv/bin/pip install -r requirements.txt -r requirements-playwright.txt
-./venv/bin/python playwright_scraper.py --url nasa
-```
-
-**One clone, one virtualenv.** The four tiktok-* repos share top-level
-module names (`product_parser`, `output_writer`, `playwright_scraper`, …),
-so `pip install .` of two of them into one environment makes the second
-silently replace the first. The commands above never do that — keep it
-that way, and give each repo its own venv.
-
-That is the whole setup. No key, no `.env`, no browser download — the
-default transport needs none of them. Install a browser only if you want
-`--transport browser`:
-
-```bash
-./venv/bin/python -m playwright install chromium
-```
-
-More accounts, in one run, in parallel:
-
-```bash
-./venv/bin/python playwright_scraper.py \
-    --url nasa,khaby.lame,zachking,tiktok --concurrency 4 --format both
-```
-
-`--url` takes a handle, an `@handle`, or a full profile URL, and a
-comma-separated list of any mixture of them.
 
 ---
 
@@ -337,9 +462,70 @@ tested nothing. The `profiles` job above needs no secret.
 
 ---
 
-## Guides
+## FAQ
 
-- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+### Does TikTok have a public API?
+
+This repository does not use one. A profile page is server-rendered and
+carries the whole account object, including both count objects (`stats`
+and the exact `statsV2`), so the default transport reads it with a plain
+HTTPS request and falls back to a browser only when TikTok challenges.
+
+### Is there a TikTok Profile scraper API?
+
+No hosted API: this is a command-line tool you run yourself, and one command
+writes the rows to JSON or CSV with a `.meta.json` file beside them that
+records whether the run completed. To run it on a schedule, put the
+[Quick start](#quick-start) command in cron or a CI job.
+
+### Do I need a key or a proxy?
+
+No. On 2026-09-22 a bare datacentre address with no credentials was served
+to curl and to headless and headful Chromium, and on 2026-12-02 the Quick
+start completed from a Hetzner server with no key, proxy or `.env`. A
+residential proxy made it worse: a plain HTTP client was served on only 2
+of 9 pool exits.
+
+### Is it legal to scrape tiktok.com?
+
+This is not legal advice. Scraping public pages is permitted in many
+jurisdictions, but TikTok's terms of service, copyright and data-protection
+law differ between countries. The tool reads only public profile pages,
+which TikTok serves to anyone, and does not log in. Keep the request rate
+low and do not collect personal data without a lawful basis.
+
+### Why does TikTok block headless browsers or datacenter IPs?
+
+On the profile route it did not: a datacentre address was served to every
+client tried. The refusals measured were elsewhere — TikTok's WAF
+"Please wait..." interstitial for a plain HTTP client on residential pool
+exits (a browser cleared it), and an empty HTTP 200 body from the video-grid
+API for every client. TikTok gates per route, not per site; see
+[Where this repo stops](#where-this-repo-stops-and-why-there-are-three).
+
+### How do I run the TikTok Profile scraper on a server?
+
+Exactly as in the [Quick start](#quick-start): the default transport needs
+no browser, display, key, proxy or `.env`, and the weekly canary runs it
+that way on a bare GitHub runner. Give the repo its own virtualenv. Branch
+on the exit code and on `status` in the `.meta.json`.
+
+### What fields does the scraper return?
+
+41 columns per account, in the same order in JSON and CSV: `sku` and
+`user_id` (the permanent numeric id), `username`, `sec_uid`,
+`follower_count`, `following_count`, `likes_count`, `video_count`,
+`friend_count`, `digg_count`, `likes_per_video`, `stats_source`, `bio`,
+`bio_link`, the avatar's URL, id and expiry, `verified`, `is_organization`,
+`is_seller`, `created_at` and the creator's published settings. See
+[What you get](#what-you-get).
+
+### How often does it break when tiktok.com changes?
+
+A weekly canary reads four handles, one of them nonexistent, from a bare
+GitHub runner with no secrets; it was green on every run from 2026-10-14 to
+2026-11-30. Its separate Scraper API job is red since 2026-10-26 because the
+stored key is refused, not because of the site.
 
 ## Related scrapers
 
