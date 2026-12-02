@@ -160,7 +160,7 @@ def _mask_credentials(text: Any) -> str:
                  r"\1=***", out)
     # Any scheme, not only ws(s):// — an `http://user:pass@host` proxy URL
     # in a driver error is the same leak.
-    out = re.sub(r"([a-z][a-z0-9+.-]*://)([^:/@\s]+):([^@\s]+)@", r"\1\2:***@",
+    out = re.sub(r"([a-z][a-z0-9+.-]*://)([^:/@\s]+):([^@\s]+)@", r"\1***:***@",
                  out, flags=re.IGNORECASE)
     return out
 
